@@ -5,8 +5,18 @@
 (() => {
   const ORIGIN = location.origin;
   const RETRY_MS = 5000, RETRY_MAX = 120; // keep waiting ~10 min on the login page
-  const list = (k) => GM_getValue(k, []);
-  const setList = (k, fn) => GM_setValue(k, fn(list(k)).filter((v, i, a) => a.indexOf(v) === i));
+  // Some pages (e.g. noVNC consoles) run the script without the GM_* grants. Never throw there:
+  // fall back to localStorage for settings and skip the menu commands.
+  const getValue = (k, d) => {
+    if (typeof GM_getValue === "function") return GM_getValue(k, d);
+    try { const v = localStorage.getItem("nr-combo-viz:" + k); return v == null ? d : JSON.parse(v); } catch { return d; }
+  };
+  const setValue = (k, v) => {
+    if (typeof GM_setValue === "function") return GM_setValue(k, v);
+    try { localStorage.setItem("nr-combo-viz:" + k, JSON.stringify(v)); } catch {}
+  };
+  const list = (k) => getValue(k, []);
+  const setList = (k, fn) => setValue(k, fn(list(k)).filter((v, i, a) => a.indexOf(v) === i));
   const allowed = () => list("allow").includes(ORIGIN);
   const denied = () => list("deny").includes(ORIGIN);
   const hinted = () => allowed() || /9router/i.test(document.title);
@@ -27,7 +37,7 @@
   function toggle() { viz?.toggle(); }
 
   function showButton() {
-    if (btn || !GM_getValue("button", true)) return;
+    if (btn || !getValue("button", true)) return;
     btn = document.createElement("div");
     btn.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483646";
     const sr = btn.attachShadow({ mode: "open" });
@@ -52,14 +62,15 @@
   }
 
   function menus() {
-    menuIds.forEach((id) => GM_unregisterMenuCommand?.(id));
+    if (typeof GM_registerMenuCommand !== "function") return;
+    menuIds.forEach((id) => typeof GM_unregisterMenuCommand === "function" && GM_unregisterMenuCommand(id));
     menuIds = [];
     const add = (label, fn) => menuIds.push(GM_registerMenuCommand(label, fn));
     if (viz) {
       add("Toggle combo chains (Alt+Shift+C)", toggle);
-      add(GM_getValue("button", true) ? "Hide floating button" : "Show floating button", () => {
-        GM_setValue("button", !GM_getValue("button", true));
-        GM_getValue("button", true) ? showButton() : hideButton();
+      add(getValue("button", true) ? "Hide floating button" : "Show floating button", () => {
+        setValue("button", !getValue("button", true));
+        getValue("button", true) ? showButton() : hideButton();
         menus();
       });
     }
